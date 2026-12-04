@@ -136,7 +136,7 @@ struct RadioObservation {
     unsigned long timestamp;
 
     bool hasSSID;
-    String ssid;
+    char ssid[33];
 };
 ~~~
 
@@ -318,7 +318,7 @@ Distance Estimate
 struct Device {
     uint8_t mac[6];
 
-    String ssid;
+    char ssid[33];
     bool hasSSID;
 
     int rawRSSI;
@@ -1111,6 +1111,7 @@ iot-sentinel/
 ├── platformio.ini
 │
 ├── include/
+│   ├── config.h
 │   ├── radio_observation.h
 │   ├── wifi_scanner.h
 │   ├── wifi_sniffer.h
@@ -1123,6 +1124,7 @@ iot-sentinel/
 │
 ├── src/
 │   ├── main.cpp
+│   ├── wifi_frame_parser.cpp
 │   ├── wifi_scanner.cpp
 │   ├── wifi_sniffer.cpp
 │   ├── channel_hopper.cpp
@@ -1348,9 +1350,11 @@ Firmware đã tích hợp các đầu việc phần mềm đến hết Phase 5:
 
 ## Kiểm thử phần mềm
 
-- [x] Firmware build bằng PlatformIO cho `esp32dev`.
-- [x] Host tests cho RSSI filter, distance estimator, device tracking và
-  risk scoring (`test/native/test_core.cpp`).
+- [x] PlatformIO profiles: `esp32dev` (promiscuous sniffer, mặc định),
+  `esp32dev-scan` (scanner fallback) và `native` (Unity).
+- [x] Host tests cho RSSI filter, distance estimator, device tracking,
+  timestamp guard, activity-window rollover, eviction và SSID IE parser
+  (`pio test -e native`).
 
 ## Kiểm thử cần phần cứng / dữ liệu thực nghiệm
 
@@ -1364,6 +1368,30 @@ Các mục cuối yêu cầu board, linh kiện, mạch và phép đo vật lý;
 được đánh dấu hoàn thành chỉ dựa trên build hoặc mô phỏng phần mềm. Xem
 `docs/hardware.md` trước khi lắp mạch. Khoảng cách RSSI và risk score chỉ là
 ước lượng heuristic, không phải kết luận chắc chắn về thiết bị hay nguy cơ.
+
+## Cấu hình firmware và hiệu chuẩn RSSI
+
+Các chân phần cứng, channel 1–13, dwell time 250 ms, giới hạn 32 thiết bị,
+timeout, cửa sổ RSSI và các ngưỡng Risk Engine được tập trung trong
+`include/config.h`. Nút NEXT/MODE lần lượt dùng GPIO 32/33 (active-low,
+`INPUT_PULLUP`); Alert LED dùng GPIO 25. `DeviceManager::expire()` được gọi
+định kỳ từ `loop()`, không chạy trên từng observation.
+
+Giá trị mặc định `RSSI_1m = -50 dBm` và `n = 2.0` chỉ là giá trị khởi tạo,
+không phải kết quả đo. Quy trình trên mạch thật:
+
+1. Cố định hướng ESP32 và thiết bị phát Wi-Fi trong môi trường sử dụng.
+2. Lấy nhiều mẫu RSSI ở khoảng cách đo chính xác 1 m; lấy giá trị đại diện
+   (mean hoặc median) làm `RSSI_1m`.
+3. Lặp lại tại một số khoảng cách lớn hơn 1 m và tính
+   `n = (RSSI_1m - RSSI_d) / (10 * log10(d))`; chọn giá trị đại diện.
+4. Cập nhật `kRssiAtOneMeterDbm` và `kPathLossExponent` trong `config.h`, build
+   lại, rồi đo xác nhận và ghi cả độ biến thiên do hướng đặt, vật cản và
+   multipath.
+
+`DIST EST` là ước lượng tương đối; Risk Score 0–100 là heuristic. Dự án chỉ
+quan sát metadata IEEE 802.11, không giải mã payload, không thu thập thông tin
+xác thực và không kết luận thiết bị là camera/microphone ẩn.
 
 Phạm vi triển khai hiện tại dừng ở Phase 5. Phase 6 chưa được thực hiện.
 

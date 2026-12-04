@@ -1,14 +1,14 @@
 #include "device_manager.h"
 
-#include <limits.h>
-#include <string.h>
+#include <climits>
+#include <cstring>
 
 DeviceManager::DeviceManager(unsigned long timeoutMs)
     : deviceCount_(0), knownCount_(0), timeoutMs_(timeoutMs) {
     for (size_t i = 0; i < kMaxDevices; ++i) {
         devices_[i] = Device{};
         rssiFilters_[i].reset();
-        memset(knownMacs_[i], 0, sizeof(knownMacs_[i]));
+        std::memset(knownMacs_[i], 0, sizeof(knownMacs_[i]));
     }
 }
 
@@ -17,24 +17,24 @@ bool DeviceManager::update(const RadioObservation& observation) {
         return false;
     }
 
-    expire(observation.timestamp);
     int index = findIndex(observation.mac);
     if (index < 0) {
         if (deviceCount_ == kMaxDevices) {
-            index = findOldestIndex(observation.timestamp);
+            index = findEvictionIndex(observation.timestamp);
             removeAt((size_t)index);
         }
         index = (int)deviceCount_;
         deviceCount_++;
         devices_[index] = Device{};
-        memcpy(devices_[index].mac, observation.mac,
-               sizeof(devices_[index].mac));
+        std::memcpy(devices_[index].mac, observation.mac,
+                    sizeof(devices_[index].mac));
         devices_[index].firstSeen = observation.timestamp;
         devices_[index].known = isKnown(observation.mac);
         rssiFilters_[index].reset();
     }
 
     Device& device = devices_[index];
+    const unsigned long previousLastSeen = device.lastSeen;
     device.rawRSSI = observation.rssi;
     device.filteredRSSI = rssiFilters_[index].addSample((float)observation.rssi);
     device.channel = observation.channel;
@@ -46,9 +46,9 @@ bool DeviceManager::update(const RadioObservation& observation) {
     }
 
     const float trendChange = rssiFilters_[index].trendChange();
-    if (trendChange >= 3.0f) {
+    if (trendChange >= SentinelConfig::kApproachingTrendThresholdDb) {
         device.rssiTrend = RSSI_APPROACHING;
-    } else if (trendChange <= -3.0f) {
+    } else if (trendChange <= -SentinelConfig::kApproachingTrendThresholdDb) {
         device.rssiTrend = RSSI_MOVING_AWAY;
     } else {
         device.rssiTrend = RSSI_STABLE;
@@ -88,32 +88,45 @@ bool DeviceManager::update(const RadioObservation& observation) {
                 break;
         }
 
-        if (device.activityWindowCount == 0 ||
-            (observation.timestamp - device.activityWindowStarted) >=
-                60000UL) {
+        const bool timestampWentBackwards =
+            observation.timestamp < device.activityWindowStarted;
+        const bool windowElapsed =
+            !timestampWentBackwards &&
+            observation.timestamp - device.activityWindowStarted >=
+                SentinelConfig::kActivityWindowMs;
+        if (device.activityWindowCount == 0 || timestampWentBackwards ||
+            windowElapsed) {
+            const bool activityContinued =
+                device.activityWindowCount > 0 &&
+                observation.timestamp >= previousLastSeen &&
+                observation.timestamp - previousLastSeen <=
+                    SentinelConfig::kActivityStaleMs;
             device.activityWindowStarted = observation.timestamp;
             device.activityWindowCount = 0;
+            if (!activityContinued) {
+                device.packetsPerMinute = 0;
+            }
         }
         if (device.activityWindowCount < UINT16_MAX) {
             ++device.activityWindowCount;
         }
         const unsigned long elapsed =
             observation.timestamp - device.activityWindowStarted;
-        if (elapsed >= 5000) {
+        if (elapsed >= SentinelConfig::kActivityWarmupMs) {
             unsigned long rate =
-                ((unsigned long)device.activityWindowCount * 60000UL) /
+                ((unsigned long)device.activityWindowCount *
+                 SentinelConfig::kActivityWindowMs) /
                 elapsed;
             if (rate > UINT16_MAX) {
                 rate = UINT16_MAX;
             }
             device.packetsPerMinute = (uint16_t)rate;
-        } else {
-            device.packetsPerMinute = 0;
         }
     }
 
-    if (observation.hasSSID && !observation.ssid.isEmpty()) {
-        device.ssid = observation.ssid;
+    if (observation.hasSSID && observation.ssid[0] != '\0') {
+        std::strncpy(device.ssid, observation.ssid, sizeof(device.ssid) - 1);
+        device.ssid[sizeof(device.ssid) - 1] = '\0';
         device.hasSSID = true;
     }
 
@@ -128,9 +141,9 @@ void DeviceManager::expire(unsigned long now) {
         if ((now - devices_[index].lastSeen) >= timeoutMs_) {
             removeAt(index);
         } else {
-            if ((now - devices_[index].activityWindowStarted) >= 60000UL) {
-                devices_[index].activityWindowStarted = now;
-                devices_[index].activityWindowCount = 0;
+            if (now >= devices_[index].lastSeen &&
+                now - devices_[index].lastSeen >=
+                    SentinelConfig::kActivityStaleMs) {
                 devices_[index].packetsPerMinute = 0;
             }
             ++index;
@@ -153,7 +166,7 @@ bool DeviceManager::setKnown(const uint8_t mac[6], bool known) {
         if (knownIndex >= 0) {
             size_t i = (size_t)knownIndex;
             while (i + 1 < knownCount_) {
-                memcpy(knownMacs_[i], knownMacs_[i + 1], 6);
+                std::memcpy(knownMacs_[i], knownMacs_[i + 1], 6);
                 i++;
             }
             --knownCount_;
@@ -212,7 +225,7 @@ bool DeviceManager::isTrackableMac(const uint8_t mac[6]) {
 
 int DeviceManager::findIndex(const uint8_t mac[6]) const {
     for (size_t i = 0; i < deviceCount_; ++i) {
-        if (memcmp(devices_[i].mac, mac, 6) == 0) {
+        if (std::memcmp(devices_[i].mac, mac, 6) == 0) {
             return (int)i;
         }
     }
@@ -221,22 +234,32 @@ int DeviceManager::findIndex(const uint8_t mac[6]) const {
 
 int DeviceManager::findKnownIndex(const uint8_t mac[6]) const {
     for (size_t i = 0; i < knownCount_; ++i) {
-        if (memcmp(knownMacs_[i], mac, 6) == 0) {
+        if (std::memcmp(knownMacs_[i], mac, 6) == 0) {
             return (int)i;
         }
     }
     return -1;
 }
 
-int DeviceManager::findOldestIndex(unsigned long now) const {
-    size_t oldest = 0;
+int DeviceManager::findEvictionIndex(unsigned long now) const {
+    size_t candidate = 0;
     for (size_t i = 1; i < deviceCount_; ++i) {
-        if ((now - devices_[i].lastSeen) >
-            (now - devices_[oldest].lastSeen)) {
-            oldest = i;
+        const Device& current = devices_[i];
+        const Device& selected = devices_[candidate];
+        const unsigned long currentAge =
+            now >= current.lastSeen ? now - current.lastSeen : 0;
+        const unsigned long selectedAge =
+            now >= selected.lastSeen ? now - selected.lastSeen : 0;
+
+        if ((!current.known && selected.known) ||
+            (current.known == selected.known &&
+             (current.seenCount < selected.seenCount ||
+              (current.seenCount == selected.seenCount &&
+               currentAge > selectedAge)))) {
+            candidate = i;
         }
     }
-    return (int)oldest;
+    return (int)candidate;
 }
 
 void DeviceManager::removeAt(size_t index) {
@@ -265,6 +288,6 @@ bool DeviceManager::rememberKnown(const uint8_t mac[6]) {
         return false;
     }
 
-    memcpy(knownMacs_[knownCount_++], mac, 6);
+    std::memcpy(knownMacs_[knownCount_++], mac, 6);
     return true;
 }

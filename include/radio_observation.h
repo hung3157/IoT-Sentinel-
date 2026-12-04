@@ -1,6 +1,7 @@
 #pragma once
 
-#include <Arduino.h>
+#include <cstddef>
+#include <cstdint>
 
 enum RadioFrameType {
     FRAME_UNKNOWN,
@@ -15,9 +16,9 @@ struct RadioObservation {
     int channel = 0;
     unsigned long timestamp = 0;
     bool hasSSID = false;
-    String ssid;
+    char ssid[33] = {};
     RadioFrameType frameType = FRAME_UNKNOWN;
     uint8_t frameSubtype = 0;
 };
 
-String formatMac(const uint8_t mac[6]);
+void formatMac(const uint8_t mac[6], char* output, size_t outputSize);

@@ -1,44 +1,45 @@
 #include <Arduino.h>
+#include <cstring>
 
 #include "button_input.h"
 #include "channel_hopper.h"
+#include "config.h"
 #include "device_manager.h"
 #include "oled_ui.h"
 #include "risk_engine.h"
 #include "wifi_scanner.h"
 #include "wifi_sniffer.h"
 
-WiFiScanner wifiScanner(5000);
+WiFiScanner wifiScanner(SentinelConfig::kWifiScanIntervalMs);
 WiFiSniffer wifiSniffer;
-ChannelHopper channelHopper(1, 11, 250);
-DeviceManager deviceManager;
-ButtonInput buttons(18, 19);
-OledUi oledUi(21, 22);
-
-static const uint8_t kAlertLedPin = 2;
-// Set this to false to use periodic Wi-Fi scans instead.
-static const bool useSniffer = true;
+ChannelHopper channelHopper;
+DeviceManager deviceManager(SentinelConfig::kDeviceTimeoutMs);
+ButtonInput buttons(SentinelConfig::kNextButtonPin,
+                    SentinelConfig::kModeButtonPin);
+OledUi oledUi(SentinelConfig::kOledSdaPin, SentinelConfig::kOledSclPin,
+              SentinelConfig::kOledI2cAddress);
 static size_t selectedDevice = 0;
 static bool detailMode = false;
 static bool snifferRunning = false;
 static bool scannerRunning = false;
 static unsigned long lastStatusReportMs = 0;
 static unsigned long lastSimulatorReportMs = 0;
+static unsigned long lastDeviceExpireMs = 0;
 static RiskEngine riskEngine;
 static char simulatorCommand[8];
 static size_t simulatorCommandLength = 0;
 
 static void startWifi() {
-    if (useSniffer) {
-        Serial.println("Starting passive WiFi sniffer...");
-        snifferRunning = wifiSniffer.begin();
-        if (snifferRunning && !channelHopper.begin(millis())) {
-            Serial.println("Channel hopping unavailable; staying on one channel");
-        }
-        if (!snifferRunning) {
-            Serial.println("Sniffer failed; trying WiFi scanner instead");
-        }
+#if IOT_SENTINEL_USE_SNIFFER
+    Serial.println("Starting passive WiFi sniffer...");
+    snifferRunning = wifiSniffer.begin();
+    if (snifferRunning && !channelHopper.begin(millis())) {
+        Serial.println("Channel hopping unavailable; staying on one channel");
     }
+    if (!snifferRunning) {
+        Serial.println("Sniffer failed; trying WiFi scanner instead");
+    }
+#endif
 
     if (!snifferRunning) {
         scannerRunning = wifiScanner.begin();
@@ -72,11 +73,13 @@ static const char* riskName(RiskLevel level) {
 
 static String serialDeviceName(const Device& device) {
     if (!device.hasSSID) {
-        return formatMac(device.mac);
+        char mac[18];
+        formatMac(device.mac, mac, sizeof(mac));
+        return String(mac);
     }
 
     String name;
-    for (size_t i = 0; i < device.ssid.length() && i < 32; i++) {
+    for (size_t i = 0; i < strlen(device.ssid); i++) {
         const char value = device.ssid[i];
         if (value >= 32 && value <= 126 && value != '|') {
             name += value;
@@ -148,11 +151,13 @@ static void sendSimulatorData(unsigned long now) {
         const Device* device = deviceManager.deviceAt(i);
         const RiskAssessment risk = riskEngine.evaluate(*device, now);
         const String name = serialDeviceName(*device);
+        char mac[18];
+        formatMac(device->mac, mac, sizeof(mac));
         Serial.printf(
             "@DEVICE|%u|%u|%s|%s|%d|%.1f|%d|%lu|%lu|%lu|%.1f|%s|%u|%s|%u|%u|%u|%lu|%lu|%lu\n",
             (unsigned)i,
             device->known ? 1U : 0U,
-            formatMac(device->mac).c_str(),
+            mac,
             name.c_str(),
             device->rawRSSI,
             device->filteredRSSI,
@@ -230,9 +235,9 @@ static void updateAlert(unsigned long now) {
     }
 
     if (highRiskFound) {
-        digitalWrite(kAlertLedPin, HIGH);
+        digitalWrite(SentinelConfig::kAlertLedPin, HIGH);
     } else {
-        digitalWrite(kAlertLedPin, LOW);
+        digitalWrite(SentinelConfig::kAlertLedPin, LOW);
     }
 }
 
@@ -249,10 +254,12 @@ static void printStatus(unsigned long now) {
     for (size_t i = 0; i < deviceManager.deviceCount(); i++) {
         const Device* device = deviceManager.deviceAt(i);
         const RiskAssessment risk = riskEngine.evaluate(*device, now);
+        char mac[18];
+        formatMac(device->mac, mac, sizeof(mac));
         Serial.printf(
             "%s RSSI raw=%d avg=%.1f dBm CH=%d packets=%lu "
             "rate=%u/min age=%lus trend=%s risk=%s(%u)\n",
-            formatMac(device->mac).c_str(),
+            mac,
             device->rawRSSI, device->filteredRSSI,
             device->channel,
             (unsigned long)device->packetCount,
@@ -271,7 +278,7 @@ void setup() {
 
     startWifi();
     buttons.begin();
-    pinMode(kAlertLedPin, OUTPUT);
+    pinMode(SentinelConfig::kAlertLedPin, OUTPUT);
     if (!oledUi.begin()) {
         Serial.println("OLED initialization failed; continuing without display");
     }
@@ -283,7 +290,11 @@ void loop() {
     readWifi();
 
     const unsigned long now = millis();
-    deviceManager.expire(now);
+    if (now - lastDeviceExpireMs >=
+        SentinelConfig::kDeviceExpireIntervalMs) {
+        deviceManager.expire(now);
+        lastDeviceExpireMs = now;
+    }
     updateButtons(now);
     updateAlert(now);
     oledUi.update(deviceManager, selectedDevice, detailMode, now);

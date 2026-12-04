@@ -4,7 +4,6 @@ PIO ?= pio
 CXX ?= g++
 ENV ?= esp32dev
 PORT ?=
-NATIVE_TEST := .build/test_core
 SIMULATOR := .build/simulator
 
 USB_PORTS := $(wildcard /dev/ttyUSB* /dev/ttyACM*)
@@ -28,7 +27,7 @@ help:
 	  '  make simulator      Show live ESP32 data in the terminal' \
 	  '  make check          Run tests and build firmware for ENV' \
 	  '  make ports          List serial ports' \
-	  '  make clean          Remove PlatformIO and host test build files' \
+	  '  make clean          Remove PlatformIO and local build artifacts' \
 	  '' \
 	  'Options: ENV=esp32dev (build environment)' \
 	  '         PORT=/dev/ttyUSB0 (select serial port; auto-selects one detected port)'
@@ -51,22 +50,8 @@ debug:
 size:
 	$(PIO) run -e $(ENV) -t size
 
-$(NATIVE_TEST): test/native/test_core.cpp src/rssi_filter.cpp \
-                src/distance_estimator.cpp src/device_manager.cpp \
-                src/risk_engine.cpp include/device_manager.h \
-                include/distance_estimator.h include/rssi_filter.h \
-                include/risk_engine.h include/radio_observation.h \
-                test/native/Arduino.h
-	mkdir -p .build
-	$(CXX) -std=c++11 -Wall -Wextra -Werror \
-	  -Itest/native -Iinclude \
-	  test/native/test_core.cpp \
-	  src/rssi_filter.cpp src/distance_estimator.cpp \
-	  src/device_manager.cpp src/risk_engine.cpp \
-	  -o $(NATIVE_TEST)
-
-test: $(NATIVE_TEST)
-	./$(NATIVE_TEST)
+test:
+	$(PIO) test -e native
 
 $(SIMULATOR): test/native/simulator.cpp
 	mkdir -p .build

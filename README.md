@@ -1,8 +1,11 @@
 # IoT Sentinel
 
-ESP32 firmware for observing nearby 2.4 GHz Wi-Fi metadata. It tracks device
-MAC addresses, RSSI, channel, frame counts, and signal trends. RSSI distance
-and risk scores are rough estimates, not proof of device type or intent.
+ESP32 DevKit V1 / ESP-WROOM-32 firmware for passively observing nearby
+2.4 GHz IEEE 802.11 metadata. It tracks MAC addresses, RSSI, channel, selected
+management-frame metadata, and signal trends. It does not decode payloads or
+collect credentials. `DIST EST` and the 0–100 Risk Score are estimates and
+heuristics only; they do not identify a device as a hidden camera or
+microphone, or establish intent.
 
 ## Build, upload, and monitor
 
@@ -23,10 +26,16 @@ serial-port access may also require membership in the system's serial-device
 group, followed by logging out and back in. Upload and monitor use the same
 `PORT` value.
 
-The firmware uses passive promiscuous mode and channel hopping by default. To
-use periodic Wi-Fi scans instead, change `useSniffer` to `false` near the top
-of `src/main.cpp`, then build again. If sniffer startup fails, firmware tries
-the scanner automatically.
+The default `esp32dev` profile uses passive promiscuous mode and hops channels
+1–13 with a 250 ms dwell time. To build the `WiFi.scanNetworks()` fallback,
+select the separate `esp32dev-scan` profile. The default profile also falls
+back to scanning if sniffer initialization fails.
+
+```sh
+pio run -e esp32dev
+pio run -e esp32dev-scan
+pio test -e native
+```
 
 The sniffer uses a callback because the ESP32 Wi-Fi library calls our code
 when a packet arrives. That callback only copies packet details into a small
@@ -55,7 +64,7 @@ For a debug session, connect a supported JTAG debugger and run
 | SSD1306 SCL | 22 |
 | NEXT button | 32 |
 | MODE button | 33 |
-| Alert LED | 2 |
+| Alert LED | 25 |
 
 Buttons connect to ground when pressed. Put a current-limiting resistor in
 series with the LED. Check the board and module before wiring.
@@ -67,7 +76,9 @@ make test
 make check
 ```
 
-`make test` runs the host-side tests and does not need the ESP32.
+`make test` (or `pio test -e native`) runs Unity host tests and does not need
+the ESP32. The core tracking, filtering, distance, risk, and frame-parsing
+modules use standard C++ and do not need Arduino stubs.
 Connect the ESP32 by USB and upload the current firmware with
 `make upload PORT=/dev/ttyUSB0`. Then run `make simulator`; the Makefile
 automatically uses the only detected `/dev/ttyUSB*` or `/dev/ttyACM*` port.
@@ -105,6 +116,25 @@ serial terminal program, and builds the firmware for `ENV` (default
 `esp32dev`). `make size` reports memory use, and `make clean` removes generated
 build files for `ENV`.
 
-RSSI calibration and checks on a physical ESP32, OLED, buttons, and LED are
-still needed. The default distance model uses placeholder values until it is
-calibrated in the target environment.
+## RSSI calibration
+
+The default `RSSI_1m = -50 dBm` and path-loss exponent `n = 2.0` are placeholders,
+not measured board results. Calibrate in the environment where the device will
+be used:
+
+1. Mount the ESP32 in its intended orientation and use a stable Wi-Fi
+   transmitter with a known, measured separation.
+2. At 1 m, collect repeated RSSI observations over a fixed interval; use a
+   representative average or median as `RSSI_1m`.
+3. Repeat at measured distances greater than 1 m (for example 2 m, 3 m, and
+   5 m). For each distance `d`, calculate
+   `n = (RSSI_1m - RSSI_d) / (10 * log10(d))`, then use a representative
+   value across the measurements.
+4. Update `kRssiAtOneMeterDbm` and `kPathLossExponent` in
+[include/config.h](include/config.h),
+   rebuild, and repeat the measurements to document variation due to
+   orientation, obstructions, and multipath.
+
+These settings produce only a relative distance estimate; they are not a
+precision ranging method. Physical calibration and checks of the OLED,
+buttons, and LED remain to be performed on the actual ESP32 assembly.

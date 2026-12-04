@@ -26,6 +26,8 @@ private:
         unsigned long timestamp;
         RadioFrameType frameType;
         uint8_t frameSubtype;
+        bool hasSSID;
+        char ssid[33];
     };
 
     static void receiveCallback(void* buffer,

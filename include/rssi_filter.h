@@ -1,10 +1,12 @@
 #pragma once
 
-#include <Arduino.h>
+#include <cstddef>
+
+#include "config.h"
 
 class RssiFilter {
 public:
-    static const size_t kWindowSize = 8;
+    static const size_t kWindowSize = SentinelConfig::kRssiWindowSize;
 
     RssiFilter();
 

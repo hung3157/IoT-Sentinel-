@@ -1,7 +1,9 @@
 #pragma once
 
-#include <Arduino.h>
+#include <cstddef>
+#include <cstdint>
 
+#include "config.h"
 #include "distance_estimator.h"
 #include "radio_observation.h"
 #include "rssi_filter.h"
@@ -14,7 +16,7 @@ enum RssiTrend {
 
 struct Device {
     uint8_t mac[6] = {0, 0, 0, 0, 0, 0};
-    String ssid;
+    char ssid[33] = {};
     bool hasSSID = false;
     int rawRSSI = 0;
     float filteredRSSI = 0.0f;
@@ -42,7 +44,7 @@ struct Device {
 
 class DeviceManager {
 public:
-    static const size_t kMaxDevices = 32;
+    static const size_t kMaxDevices = SentinelConfig::kMaxDevices;
 
     explicit DeviceManager(unsigned long timeoutMs = 300000);
 
@@ -60,7 +62,7 @@ private:
     static bool isTrackableMac(const uint8_t mac[6]);
     int findIndex(const uint8_t mac[6]) const;
     int findKnownIndex(const uint8_t mac[6]) const;
-    int findOldestIndex(unsigned long now) const;
+    int findEvictionIndex(unsigned long now) const;
     void removeAt(size_t index);
     bool isKnown(const uint8_t mac[6]) const;
     bool rememberKnown(const uint8_t mac[6]);

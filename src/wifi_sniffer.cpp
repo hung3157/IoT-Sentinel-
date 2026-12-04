@@ -1,7 +1,9 @@
 #include "wifi_sniffer.h"
 
 #include <WiFi.h>
-#include <string.h>
+#include <cstring>
+
+#include "wifi_frame_parser.h"
 
 WiFiSniffer* WiFiSniffer::activeInstance_ = nullptr;
 
@@ -82,12 +84,12 @@ bool WiFiSniffer::popObservation(RadioObservation& observation) {
     --queueCount_;
     portEXIT_CRITICAL(&queueMux_);
 
-    memcpy(observation.mac, pending.mac, sizeof(observation.mac));
+    std::memcpy(observation.mac, pending.mac, sizeof(observation.mac));
     observation.rssi = pending.rssi;
     observation.channel = pending.channel;
     observation.timestamp = pending.timestamp;
-    observation.hasSSID = false;
-    observation.ssid = "";
+    observation.hasSSID = pending.hasSSID;
+    std::memcpy(observation.ssid, pending.ssid, sizeof(observation.ssid));
     observation.frameType = pending.frameType;
     observation.frameSubtype = pending.frameSubtype;
     return true;
@@ -138,20 +140,22 @@ void WiFiSniffer::handlePacket(
             return;
         }
         pending.frameType = FRAME_MANAGEMENT;
-        memcpy(pending.mac, frame + 10, sizeof(pending.mac));
+        std::memcpy(pending.mac, frame + 10, sizeof(pending.mac));
+        pending.hasSSID = extractManagementSsid(
+            frame, length, pending.ssid, sizeof(pending.ssid));
     } else if (packetType == WIFI_PKT_DATA && frameType == 2) {
         if (length < 16) {
             return;
         }
         pending.frameType = FRAME_DATA;
-        memcpy(pending.mac, frame + 10, sizeof(pending.mac));
+        std::memcpy(pending.mac, frame + 10, sizeof(pending.mac));
     } else if (packetType == WIFI_PKT_CTRL && frameType == 1) {
         if (subtype < 8 || subtype == 12 || subtype == 13 ||
             length < 16) {
             return;
         }
         pending.frameType = FRAME_CONTROL;
-        memcpy(pending.mac, frame + 10, sizeof(pending.mac));
+        std::memcpy(pending.mac, frame + 10, sizeof(pending.mac));
     } else {
         return;
     }

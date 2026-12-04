@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include "config.h"
+
 struct ButtonEvents {
     bool nextPressed;
     bool modePressed;
@@ -10,7 +12,8 @@ struct ButtonEvents {
 class ButtonInput {
 public:
     ButtonInput(uint8_t nextPin, uint8_t modePin,
-                unsigned long debounceMs = 35);
+                unsigned long debounceMs =
+                    SentinelConfig::kButtonDebounceMs);
 
     void begin();
     ButtonEvents update(unsigned long now);

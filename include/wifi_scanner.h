@@ -3,11 +3,13 @@
 #include <Arduino.h>
 #include <WiFi.h>
 
+#include "config.h"
 #include "radio_observation.h"
 
 class WiFiScanner {
 public:
-    static const size_t kMaxObservations = 32;
+    static const size_t kMaxObservations =
+        SentinelConfig::kMaxScanObservations;
 
     explicit WiFiScanner(unsigned long scanIntervalMs);
 

@@ -10,14 +10,12 @@ in the development cycle.
 More information about PlatformIO Unit Testing:
 - https://docs.platformio.org/en/latest/advanced/unit-testing/index.html
 
-The portable RSSI, distance, and device-management checks can be run on the
-host without an ESP32:
+The Unity tests run on the host without an ESP32:
 
 ```sh
-g++ -std=c++11 -Itest/native -Iinclude \
-  test/native/test_core.cpp \
-  src/rssi_filter.cpp src/distance_estimator.cpp src/device_manager.cpp \
-  src/risk_engine.cpp \
-  -o /tmp/iot-sentinel-core-test
-/tmp/iot-sentinel-core-test
+pio test -e native
 ```
+
+They cover RSSI filtering, distance estimation, device tracking and eviction,
+activity-window rollover, risk timestamp ordering, and safe SSID information
+element parsing.

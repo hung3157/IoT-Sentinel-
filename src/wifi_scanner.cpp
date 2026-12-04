@@ -1,5 +1,7 @@
 #include "wifi_scanner.h"
 
+#include <cstring>
+
 WiFiScanner::WiFiScanner(unsigned long timeDiff)
     : scanIntervalMs_(timeDiff),
       lastScanMs_(0),
@@ -29,10 +31,12 @@ bool WiFiScanner::begin() {
 }
 
 void WiFiScanner::printObservation(const RadioObservation& observation) {
-    Serial.printf("BSSID: %s | ", formatMac(observation.mac).c_str());
+    char mac[18];
+    formatMac(observation.mac, mac, sizeof(mac));
+    Serial.printf("BSSID: %s | ", mac);
 
-    if (observation.hasSSID && observation.ssid.length() > 0) {
-        Serial.printf("SSID: %s | ", observation.ssid.c_str());
+    if (observation.hasSSID && observation.ssid[0] != '\0') {
+        Serial.printf("SSID: %s | ", observation.ssid);
     } else {
         Serial.print("SSID: hidden or unavailable | ");
     }
@@ -65,8 +69,12 @@ bool WiFiScanner::collectResults(int foundNetworks) {
         observation.timestamp = timestamp;
 
         const String ssid = WiFi.SSID(i);
-        observation.hasSSID = !ssid.isEmpty();
-        observation.ssid = ssid;
+        const size_t ssidLength = ssid.length() < sizeof(observation.ssid) - 1
+                                      ? ssid.length()
+                                      : sizeof(observation.ssid) - 1;
+        std::memcpy(observation.ssid, ssid.c_str(), ssidLength);
+        observation.ssid[ssidLength] = '\0';
+        observation.hasSSID = ssidLength > 0;
         observations_[observationCount_++] = observation;
     }
 

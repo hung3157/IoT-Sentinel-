@@ -1,9 +1,12 @@
 #include "oled_ui.h"
 
+#include <cstring>
+
 #include <Wire.h>
 
 OledUi::OledUi(uint8_t sdaPin, uint8_t sclPin, uint8_t address)
-    : display_(128, 64, &Wire, -1),
+    : display_(SentinelConfig::kOledWidth, SentinelConfig::kOledHeight,
+               &Wire, -1),
       sdaPin_(sdaPin),
       sclPin_(sclPin),
       address_(address),
@@ -25,7 +28,8 @@ bool OledUi::begin() {
 
 void OledUi::update(const DeviceManager& devices, size_t selectedIndex,
                     bool detailMode, unsigned long now) {
-    if (!initialized_ || (now - lastRenderMs_) < 250) {
+    if (!initialized_ ||
+        (now - lastRenderMs_) < SentinelConfig::kOledRefreshIntervalMs) {
         return;
     }
     lastRenderMs_ = now;
@@ -75,9 +79,14 @@ void OledUi::renderList(const DeviceManager& devices, size_t selectedIndex) {
             display_.print("UNKNOWN ");
         }
         if (device->hasSSID) {
-            display_.print(device->ssid.substring(0, 8));
+            char ssid[9];
+            std::strncpy(ssid, device->ssid, sizeof(ssid) - 1);
+            ssid[sizeof(ssid) - 1] = '\0';
+            display_.print(ssid);
         } else {
-            display_.print(formatMac(device->mac).substring(9));
+            char mac[18];
+            formatMac(device->mac, mac, sizeof(mac));
+            display_.print(mac + 9);
         }
         display_.setCursor(7, y + 8);
         display_.printf("RSSI %d dBm", device->rawRSSI);
@@ -94,23 +103,22 @@ void OledUi::renderDetail(const Device& device, unsigned long now) {
         display_.println("UNKNOWN DEVICE");
     }
     display_.setCursor(0, 12);
-    const String mac = formatMac(device.mac);
-    display_.printf("MAC %.8s", mac.c_str());
+    char mac[18];
+    formatMac(device.mac, mac, sizeof(mac));
+    display_.printf("MAC %.8s", mac);
     display_.setCursor(0, 22);
-    display_.printf("    %.9s CH %d", mac.c_str() + 9, device.channel);
+    display_.printf("    %.9s CH %d", mac + 9, device.channel);
     display_.setCursor(0, 32);
     display_.printf("RSSI %d / %.1f", device.rawRSSI,
                     device.filteredRSSI);
     display_.setCursor(0, 42);
     if (device.hasDistanceEstimate) {
-        display_.printf("D~%.1fm P%lu", device.distanceMeters,
-                        (unsigned long)device.packetCount);
+        display_.printf("DIST EST %.1fm", device.distanceMeters);
     } else {
-        display_.printf("DIST -- P%lu",
-                        (unsigned long)device.packetCount);
+        display_.print("DIST EST --");
     }
     display_.setCursor(0, 52);
-    display_.printf("RISK %s %s", riskLabel(risk.level),
+    display_.printf("RISK~ %s %s", riskLabel(risk.level),
                     trendLabel(device.rssiTrend));
 }
 

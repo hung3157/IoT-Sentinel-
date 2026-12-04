@@ -8,12 +8,34 @@
 | SSD1306 SCL | GPIO 22 | I2C |
 | NEXT button | GPIO 32 | Active-low, `INPUT_PULLUP` |
 | MODE button | GPIO 33 | Active-low, `INPUT_PULLUP` |
-| Alert LED | GPIO 2 | Drive through a current-limiting resistor |
+| Alert LED | GPIO 25 | Drive through a current-limiting resistor |
 
 The OLED address defaults to `0x3C`. These are firmware defaults; verify the
-specific development board and wiring before powering the circuit. Passive
-Wi-Fi metadata monitoring is enabled by default. Set `useSniffer` to `false`
-in `src/main.cpp` to use periodic scans.
+specific development board and wiring before powering the circuit. Buttons
+are active-low and use the ESP32 internal `INPUT_PULLUP`. GPIO 25 is used for
+the external alert LED instead of the GPIO 2 strapping/onboard LED pin.
+
+The `esp32dev` PlatformIO profile passively observes Wi-Fi metadata in
+promiscuous mode and hops channels 1–13 every 250 ms. Use
+`pio run -e esp32dev-scan` to build the `WiFi.scanNetworks()` fallback. Neither
+mode decodes payloads or collects credentials.
 
 Connect the alert LED through a current-limiting resistor. Test the screen,
 buttons, and LED on the actual board before using the handheld UI.
+
+## RSSI calibration procedure
+
+`RSSI_1m = -50 dBm` and `n = 2.0` are uncalibrated defaults in
+`include/config.h`; no physical measurements are implied. Keep the ESP32
+orientation and transmitter fixed, collect repeated RSSI readings at a
+measured 1 m, and use a representative mean or median for `RSSI_1m`. Repeat at
+several known distances greater than 1 m and calculate
+`n = (RSSI_1m - RSSI_d) / (10 * log10(d))` for each one. Choose a representative
+`n`, update the two configuration constants, rebuild, and repeat the
+measurements. Record the setup, distances, sample method, and variability;
+obstructions and multipath can materially change the estimate.
+
+The displayed `DIST EST` is a relative estimate, not a measured range.
+Likewise, Risk Score is a heuristic indicator, not proof of device identity
+or intent. The firmware does not label devices as hidden cameras or
+microphones.

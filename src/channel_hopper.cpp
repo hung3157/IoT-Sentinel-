@@ -12,7 +12,8 @@ ChannelHopper::ChannelHopper(uint8_t firstChannel, uint8_t lastChannel,
       initialized_(false) {}
 
 bool ChannelHopper::begin(unsigned long now) {
-    if (firstChannel_ < 1 || lastChannel_ > 13 ||
+    if (firstChannel_ < SentinelConfig::kFirstWifiChannel ||
+        lastChannel_ > SentinelConfig::kLastWifiChannel ||
         firstChannel_ > lastChannel_ || dwellTimeMs_ == 0) {
         Serial.println("Invalid channel hopper configuration");
         return false;
